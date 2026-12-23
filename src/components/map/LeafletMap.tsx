@@ -5,14 +5,14 @@ import { PET_COLORS, classifyPet } from '@/lib/pet';
 import type { PETStandard } from '@/lib/pet';
 
 interface LeafletMapProps {
-  selectedTime: string;
+  selectedTime?: string;
   petStandard: PETStandard;
   onVillageClick: (villageId: string, destinationName: string, villageName: string) => void;
   highlightedVillage?: string | null;
   highlightedKdepum?: string | null; // kdepum_code for highlighting all polygons with same kdepum
-  villagesByKdepum: Record<string, { 
-    id: string; 
-    destinationName: string; 
+  villagesByKdepum: Record<string, {
+    id: string;
+    destinationName: string;
     villageName: string;
     destinations?: string[]; // List of all destination names for villages with multiple destinations
   }>;
@@ -30,13 +30,57 @@ const BALI_BOUNDS: L.LatLngBoundsExpression = [
 // Normalisasi KDEPUM
 const normalizeKdepum = (value?: string | null) => value?.replace(/\D/g, '').trim() || null;
 
-export default function LeafletMap({ selectedTime, petStandard, onVillageClick, highlightedVillage, highlightedKdepum, villagesByKdepum, choropleth }: LeafletMapProps) {
+export function buildTooltipElement(
+  title: string,
+  subLines: string[] = [],
+  mutedNote?: string
+): HTMLElement {
+  const root = document.createElement('div');
+  const titleEl = document.createElement('span');
+  titleEl.textContent = title;
+  root.appendChild(titleEl);
+
+  if (subLines.length > 0) {
+    root.appendChild(document.createElement('br'));
+    const small = document.createElement('small');
+    subLines.forEach((line, idx) => {
+      if (idx > 0) small.appendChild(document.createElement('br'));
+      small.appendChild(document.createTextNode(`• ${line}`));
+    });
+    root.appendChild(small);
+  }
+
+  if (mutedNote) {
+    root.appendChild(document.createElement('br'));
+    const noteEl = document.createElement('small');
+    noteEl.style.color = '#9ca3af';
+    noteEl.textContent = mutedNote;
+    root.appendChild(noteEl);
+  }
+
+  return root;
+}
+
+export default function LeafletMap({
+  petStandard,
+  onVillageClick,
+  highlightedVillage,
+  highlightedKdepum,
+  villagesByKdepum,
+  choropleth,
+}: LeafletMapProps) {
   const mapContainer = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map | null>(null);
   const geoJsonLayer = useRef<L.GeoJSON | null>(null);
   const [geoJsonData, setGeoJsonData] = useState<GeoJSON.FeatureCollection | null>(null);
-  const [forecastData, setForecastData] = useState<Map<string, { pet_value: number }>>(new Map());
   const hasFittedBounds = useRef(false);
+
+  // Refs for latest dynamic props so L.geoJSON layer does not need teardown/recreate on time ticks
+  const choroplethRef = useRef(choropleth);
+  choroplethRef.current = choropleth;
+
+  const onVillageClickRef = useRef(onVillageClick);
+  onVillageClickRef.current = onVillageClick;
 
   useEffect(() => {
     fetch(GEOJSON_PATH)
@@ -47,14 +91,10 @@ export default function LeafletMap({ selectedTime, petStandard, onVillageClick, 
       .catch((err) => console.error('Failed to load GeoJSON:', err));
   }, []);
 
-  useEffect(() => {
-    setForecastData(choropleth);
-  }, [choropleth]);
-
   // Ambil info desa dari feature KDEPUM
-  const getVillageInfo = useCallback((feature: GeoJSON.Feature): { 
-    id: string; 
-    destinationName: string; 
+  const getVillageInfo = useCallback((feature: GeoJSON.Feature): {
+    id: string;
+    destinationName: string;
     villageName: string;
     destinations?: string[];
   } | null => {
@@ -77,18 +117,6 @@ export default function LeafletMap({ selectedTime, petStandard, onVillageClick, 
     return info?.id ?? null;
   }, [getVillageInfo]);
 
-  const getVillageDisplayName = useCallback((feature: GeoJSON.Feature): string => {
-    const props = feature.properties || {};
-    const info = getVillageInfo(feature);
-    if (info) {
-      if (info.destinations && info.destinations.length > 1) {
-        return `${info.villageName}\n${info.destinations.map(d => `• ${d}`).join('\n')}`;
-      }
-      return info.destinationName;
-    }
-    return props.WADMKD || props.NAMOBJ || props.DESA || props.KELURAHAN || props.NAMA || 'Unknown';
-  }, [getVillageInfo]);
-
   // Validasi apakah feature memiliki KDEPUM
   const isDestination = useCallback((feature: GeoJSON.Feature): boolean => {
     const props = feature.properties || {};
@@ -103,14 +131,14 @@ export default function LeafletMap({ selectedTime, petStandard, onVillageClick, 
     const props = feature.properties || {};
     const rawKdepum: string | undefined = props.KDEPUM || props.kdepum || props.kdepum_code;
     const normalizedKdepum = rawKdepum ? rawKdepum.replace(/\D/g, '') : null;
-    
+
     // Highlight jika ID atau kdepum cocok
-    const isHighlighted = highlightedVillage === villageId || 
+    const isHighlighted = highlightedVillage === villageId ||
       (highlightedKdepum && (
         (rawKdepum && rawKdepum.trim() === highlightedKdepum.trim()) ||
         (normalizedKdepum && normalizedKdepum === highlightedKdepum.replace(/\D/g, ''))
       ));
-    
+
     // Tampilkan abu-abu jika destinasi belum terdaftar di DB
     if (!villageId && rawKdepum) {
       return {
@@ -121,7 +149,7 @@ export default function LeafletMap({ selectedTime, petStandard, onVillageClick, 
         opacity: 1,
       };
     }
-    
+
     // If no KDEPUM at all, it's not a destination polygon
     if (!villageId) {
       return {
@@ -133,8 +161,8 @@ export default function LeafletMap({ selectedTime, petStandard, onVillageClick, 
       };
     }
 
-    const forecast = villageId ? forecastData.get(villageId) : undefined;
-    
+    const forecast = choropleth.get(villageId);
+
     // Tampilkan abu-abu jika data prakiraan belum ada
     if (!forecast) {
       return {
@@ -152,11 +180,14 @@ export default function LeafletMap({ selectedTime, petStandard, onVillageClick, 
     return {
       fillColor,
       weight: isHighlighted ? 3 : 2,
-      color: isHighlighted ? '#111827' : '#111827',
+      color: '#111827',
       fillOpacity: isHighlighted ? 0.9 : 0.75,
       opacity: 1,
     };
-  }, [forecastData, highlightedVillage, highlightedKdepum, getVillageId, petStandard]);
+  }, [choropleth, highlightedVillage, highlightedKdepum, getVillageId, petStandard]);
+
+  const getStyleRef = useRef(getStyle);
+  getStyleRef.current = getStyle;
 
   useEffect(() => {
     if (!mapContainer.current || map.current) return;
@@ -189,57 +220,65 @@ export default function LeafletMap({ selectedTime, petStandard, onVillageClick, 
     };
   }, []);
 
-  // Add/Update GeoJSON layer
+  // Build GeoJSON layer ONLY when geometry or village mapping changes
   useEffect(() => {
     if (!map.current || !geoJsonData) return;
 
-    // Remove existing layer
     if (geoJsonLayer.current) {
       map.current.removeLayer(geoJsonLayer.current);
     }
 
-    // Create new layer
     geoJsonLayer.current = L.geoJSON(geoJsonData, {
-      style: getStyle,
+      style: (feature) => getStyleRef.current(feature as GeoJSON.Feature | undefined),
       onEachFeature: (feature, layer) => {
         const villageId = getVillageId(feature);
         const info = getVillageInfo(feature);
         const isDest = isDestination(feature);
         const props = feature.properties || {};
-        const villageNameFromGeoJSON = props.WADMKD || props.NAMOBJ || props.DESA || props.KELURAHAN || 'Unknown';
+        const villageNameFromGeoJSON = String(props.WADMKD || props.NAMOBJ || props.DESA || props.KELURAHAN || 'Unknown');
 
         if (isDest) {
-          const forecast = villageId ? forecastData.get(villageId) : undefined;
-          const hasData = forecast !== undefined;
-          
           if (info && villageId) {
-            const tooltipText = info.destinations && info.destinations.length > 1
-              ? `${info.villageName}<br/><small>${info.destinations.map(d => `• ${d}`).join('<br/>')}</small>${!hasData ? '<br/><small style="color: #9ca3af;">(Data belum tersedia)</small>' : ''}`
-              : `${info.destinationName}${!hasData ? '<br/><small style="color: #9ca3af;">(Data belum tersedia)</small>' : ''}`;
-            
-            layer.bindTooltip(tooltipText, {
-              permanent: false,
-              direction: 'center',
-              className: 'bg-card text-card-foreground px-2 py-1 rounded-lg shadow-lg text-sm font-medium border border-border',
-            });
+            layer.bindTooltip(
+              () => {
+                const hasData = choroplethRef.current.has(villageId);
+                return info.destinations && info.destinations.length > 1
+                  ? buildTooltipElement(
+                      info.villageName,
+                      info.destinations,
+                      !hasData ? '(Data belum tersedia)' : undefined
+                    )
+                  : buildTooltipElement(
+                      info.destinationName,
+                      [],
+                      !hasData ? '(Data belum tersedia)' : undefined
+                    );
+              },
+              {
+                permanent: false,
+                direction: 'center',
+                className: 'bg-card text-card-foreground px-2 py-1 rounded-lg shadow-lg text-sm font-medium border border-border',
+              }
+            );
 
             layer.on('click', () => {
               const displayName = info.destinations && info.destinations.length > 1
                 ? info.villageName
                 : info.destinationName;
-              onVillageClick(villageId, displayName, info.villageName);
+              onVillageClickRef.current(villageId, displayName, info.villageName);
             });
           } else {
-            const tooltipText = `${villageNameFromGeoJSON}<br/><small style="color: #9ca3af;">(Data belum tersedia)</small>`;
-            
-            layer.bindTooltip(tooltipText, {
-              permanent: false,
-              direction: 'center',
-              className: 'bg-card text-card-foreground px-2 py-1 rounded-lg shadow-lg text-sm font-medium border border-border',
-            });
+            layer.bindTooltip(
+              () => buildTooltipElement(villageNameFromGeoJSON, [], '(Data belum tersedia)'),
+              {
+                permanent: false,
+                direction: 'center',
+                className: 'bg-card text-card-foreground px-2 py-1 rounded-lg shadow-lg text-sm font-medium border border-border',
+              }
+            );
 
             layer.on('click', () => {
-              onVillageClick('', villageNameFromGeoJSON, villageNameFromGeoJSON);
+              onVillageClickRef.current('', villageNameFromGeoJSON, villageNameFromGeoJSON);
             });
           }
 
@@ -270,7 +309,7 @@ export default function LeafletMap({ selectedTime, petStandard, onVillageClick, 
           destinationBounds.extend(layer.getBounds());
         }
       });
-      
+
       if (destinationBounds.isValid()) {
         const isMobile = window.matchMedia('(max-width: 768px)').matches;
         if (isMobile) {
@@ -283,13 +322,14 @@ export default function LeafletMap({ selectedTime, petStandard, onVillageClick, 
         hasFittedBounds.current = true;
       }
     }
-  }, [geoJsonData, getStyle, getVillageId, onVillageClick, isDestination, getVillageInfo, villagesByKdepum, forecastData]);
+  }, [geoJsonData, getVillageId, isDestination, getVillageInfo, villagesByKdepum]);
 
+  // Lightweight restyle on time slider tick, PET standard change, or village highlight
   useEffect(() => {
     if (geoJsonLayer.current && geoJsonData) {
       geoJsonLayer.current.setStyle((feature) => getStyle(feature as GeoJSON.Feature));
     }
-  }, [forecastData, highlightedVillage, geoJsonData, getStyle, petStandard]);
+  }, [choropleth, highlightedVillage, highlightedKdepum, geoJsonData, getStyle, petStandard]);
 
   return (
     <div ref={mapContainer} className="absolute inset-0 z-0" />

@@ -2,10 +2,12 @@ const fs = require('fs');
 const path = require('path');
 const https = require('https');
 
-// Read .env file to extract Supabase details
+// Read .env file / process.env to extract Supabase details & admin credentials
 const envPath = path.join(__dirname, '../.env');
-let supabaseUrl = '';
-let supabaseAnonKey = '';
+let supabaseUrl = process.env.VITE_SUPABASE_URL || '';
+let supabaseAnonKey = process.env.VITE_SUPABASE_ANON_KEY || '';
+let serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+let pushAdminSecret = process.env.PUSH_ADMIN_SECRET || '';
 
 try {
   if (fs.existsSync(envPath)) {
@@ -13,11 +15,15 @@ try {
     const lines = envContent.split(/\r?\n/);
     for (const line of lines) {
       const matchUrl = line.match(/^\s*VITE_SUPABASE_URL\s*=\s*(.*?)\s*$/);
-      const matchKey = line.match(/^\s*VITE_SUPABASE_ANON_KEY\s*=\s*(.*?)\s*$/);
-      if (matchUrl) supabaseUrl = matchUrl[1];
-      if (matchKey) supabaseAnonKey = matchKey[1];
+      const matchAnon = line.match(/^\s*VITE_SUPABASE_ANON_KEY\s*=\s*(.*?)\s*$/);
+      const matchService = line.match(/^\s*SUPABASE_SERVICE_ROLE_KEY\s*=\s*(.*?)\s*$/);
+      const matchAdmin = line.match(/^\s*PUSH_ADMIN_SECRET\s*=\s*(.*?)\s*$/);
+      if (matchUrl && !supabaseUrl) supabaseUrl = matchUrl[1];
+      if (matchAnon && !supabaseAnonKey) supabaseAnonKey = matchAnon[1];
+      if (matchService && !serviceRoleKey) serviceRoleKey = matchService[1];
+      if (matchAdmin && !pushAdminSecret) pushAdminSecret = matchAdmin[1];
     }
-  } else {
+  } else if (!supabaseUrl) {
     console.error('File .env tidak ditemukan di: ' + envPath);
     process.exit(1);
   }
@@ -26,14 +32,17 @@ try {
   process.exit(1);
 }
 
-if (!supabaseUrl || !supabaseAnonKey) {
-  console.error('Error: VITE_SUPABASE_URL atau VITE_SUPABASE_ANON_KEY tidak ditemukan di file .env');
-  process.exit(1);
-}
-
-// Clean up surrounding quotes if any
 supabaseUrl = supabaseUrl.replace(/['"]/g, '').trim();
 supabaseAnonKey = supabaseAnonKey.replace(/['"]/g, '').trim();
+serviceRoleKey = serviceRoleKey.replace(/['"]/g, '').trim();
+pushAdminSecret = pushAdminSecret.replace(/['"]/g, '').trim();
+
+if (!supabaseUrl || (!serviceRoleKey && !pushAdminSecret)) {
+  console.error(
+    'Error: VITE_SUPABASE_URL serta salah satu dari PUSH_ADMIN_SECRET atau SUPABASE_SERVICE_ROLE_KEY wajib diset.'
+  );
+  process.exit(1);
+}
 
 const payload = JSON.stringify({
   is_test: true,
@@ -48,17 +57,21 @@ console.log('==================================================\n');
 
 try {
   const url = new URL(`${supabaseUrl}/functions/v1/test-push-notification`);
-  
+  const headers = {
+    'Content-Type': 'application/json',
+    'Authorization': `Bearer ${serviceRoleKey || supabaseAnonKey}`,
+    'Content-Length': Buffer.byteLength(payload)
+  };
+  if (pushAdminSecret) {
+    headers['x-admin-secret'] = pushAdminSecret;
+  }
+
   const options = {
     hostname: url.hostname,
     port: url.port || 443,
     path: url.pathname,
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${supabaseAnonKey}`,
-      'Content-Length': Buffer.byteLength(payload)
-    }
+    headers
   };
 
   const req = https.request(options, (res) => {

@@ -4,6 +4,10 @@
     <meta charset="UTF-8" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,100..1000;1,9..40,100..1000&family=JetBrains+Mono:wght@400;500;600&display=swap"
+    />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Bali PET Thermal Comfort</title>
     <meta name="description" content="Prediksi kenyamanan termal (PET) destinasi wisata Bali dengan peta interaktif dan prakiraan 3 hari." />
@@ -38,47 +42,6 @@
     <link rel="apple-touch-icon" sizes="167x167" href="/icons/icon-192x192.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/icons/icon-192x192.png" />
     <link rel="apple-touch-icon" sizes="192x192" href="/icons/icon-192x192.png" />
-    
-    <!-- PWA Service Worker Registration -->
-    <script>
-      if ('serviceWorker' in navigator) {
-        // Guard: only reload on controllerchange if there was already a controller
-        // (i.e., this is a real update, not the very first SW activation)
-        var hadController = !!navigator.serviceWorker.controller;
-        var refreshing = false;
-        navigator.serviceWorker.addEventListener('controllerchange', function() {
-          // Only reload if: (1) there was a previous controller, (2) not already refreshing
-          if (hadController && !refreshing) {
-            refreshing = true;
-            console.log('[PWA] SW controller changed (update). Reloading...');
-            window.location.reload();
-          }
-        });
-
-        window.addEventListener('load', function() {
-          navigator.serviceWorker.register('/sw.js', { scope: '/' })
-            .then(function(registration) {
-              console.log('[PWA] Service Worker registered:', registration.scope);
-
-              // Delay update check by 30s after page is stable
-              // Avoids reload-loop on first install in PWA standalone mode
-              setTimeout(function() {
-                registration.update().catch(function() {});
-              }, 30000);
-
-              // Hourly update checks
-              setInterval(function() {
-                registration.update().catch(function() {});
-              }, 60 * 60 * 1000);
-            })
-            .catch(function(error) {
-              console.error('[PWA] Service Worker registration failed:', error);
-            });
-        });
-      } else {
-        console.warn('[PWA] Service Worker not supported in this browser');
-      }
-    </script>
   </head>
 
   <body>

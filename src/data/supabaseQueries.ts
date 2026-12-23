@@ -210,15 +210,35 @@ export async function getDestinationsWithVillage(): Promise<
   }));
 }
 
-// Get all forecasts for a batch once (used to avoid repeated queries per time)
+// Get all forecasts for a batch once (paginated to prevent silent >1000 row PostgREST truncation)
+const FORECAST_SELECT_COLUMNS =
+  'id, destination_id, batch_id, forecast_time, temperature, humidity, wind_speed, wind_direction, weather_condition, visibility, pet_value';
+const FORECAST_PAGE_SIZE = 1000;
+
 export async function getAllForecastsForBatch(batchId: string): Promise<WeatherForecast[]> {
-  const { data, error } = await supabase
-    .from('weather_forecasts')
-    .select('*')
-    .eq('batch_id', batchId)
-    .order('forecast_time', { ascending: true });
-  if (error) throw error;
-  return (data ?? []) as WeatherForecast[];
+  const allRows: WeatherForecast[] = [];
+  let from = 0;
+
+  while (true) {
+    const { data, error } = await supabase
+      .from('weather_forecasts')
+      .select(FORECAST_SELECT_COLUMNS)
+      .eq('batch_id', batchId)
+      .order('forecast_time', { ascending: true })
+      .order('destination_id', { ascending: true })
+      .range(from, from + FORECAST_PAGE_SIZE - 1);
+
+    if (error) throw error;
+    const chunk = (data ?? []) as unknown as WeatherForecast[];
+    allRows.push(...chunk);
+
+    if (chunk.length < FORECAST_PAGE_SIZE) {
+      break;
+    }
+    from += FORECAST_PAGE_SIZE;
+  }
+
+  return allRows;
 }
 
 // Get thermal categories for UI display
@@ -248,63 +268,43 @@ export interface PushSubscription {
   updated_at: string;
 }
 
-// Save push subscription
+export interface PushSubscriptionResult {
+  id: string;
+  endpoint: string;
+  is_active: boolean;
+}
+
+// Save push subscription via SECURITY DEFINER RPC (prevents open SELECT/UPDATE RLS exposure)
 export async function savePushSubscription(
   endpoint: string,
   p256dh: string,
   auth: string
-): Promise<PushSubscription | null> {
-  const { data, error } = await supabase
-    .from('push_subscriptions')
-    .upsert(
-      {
-        endpoint,
-        p256dh,
-        auth,
-        user_agent: navigator.userAgent,
-        is_active: true,
-      },
-      {
-        onConflict: 'endpoint',
-      }
-    )
-    .select()
-    .single();
+): Promise<PushSubscriptionResult | null> {
+  const { data, error } = await supabase.rpc('upsert_push_subscription', {
+    p_endpoint: endpoint,
+    p_p256dh: p256dh,
+    p_auth: auth,
+    p_user_agent: typeof navigator !== 'undefined' ? navigator.userAgent : null,
+  });
 
   if (error) {
     console.error('[Push] Failed to save subscription:', error);
     return null;
   }
 
-  return data as PushSubscription;
+  return (data as PushSubscriptionResult) ?? null;
 }
 
-// Remove push subscription
+// Remove push subscription via SECURITY DEFINER RPC
 export async function removePushSubscription(endpoint: string): Promise<boolean> {
-  const { error } = await supabase
-    .from('push_subscriptions')
-    .update({ is_active: false })
-    .eq('endpoint', endpoint);
+  const { data, error } = await supabase.rpc('deactivate_push_subscription', {
+    p_endpoint: endpoint,
+  });
 
   if (error) {
     console.error('[Push] Failed to remove subscription:', error);
     return false;
   }
 
-  return true;
-}
-
-// Get all active subscriptions
-export async function getActivePushSubscriptions(): Promise<PushSubscription[]> {
-  const { data, error } = await supabase
-    .from('push_subscriptions')
-    .select('*')
-    .eq('is_active', true);
-
-  if (error) {
-    console.error('[Push] Failed to get subscriptions:', error);
-    return [];
-  }
-
-  return (data ?? []) as PushSubscription[];
+  return data === false ? false : true;
 }

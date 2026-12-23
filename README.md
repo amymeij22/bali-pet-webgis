@@ -7,7 +7,7 @@ Proyek ini dikembangkan sebagai bagian dari penelitian Tugas Akhir (Skripsi) di 
 [![React](https://img.shields.io/badge/React-18.3-blue?logo=react&logoColor=white)](https://react.dev)
 [![Vite](https://img.shields.io/badge/Vite-7.3-purple?logo=vite&logoColor=white)](https://vite.dev)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-blue?logo=typescript&logoColor=white)](https://typescriptlang.org)
-[![Vitest](https://img.shields.io/badge/Vitest-61%20Passed-green?logo=vitest&logoColor=white)](https://vitest.dev)
+[![Vitest](https://img.shields.io/badge/Vitest-63%20Passed-green?logo=vitest&logoColor=white)](https://vitest.dev)
 [![Playwright](https://img.shields.io/badge/Playwright-15%20Passed-green?logo=playwright&logoColor=white)](https://playwright.dev)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-3.4-38B2AC?logo=tailwind-css&logoColor=white)](https://tailwindcss.com)
 [![License](https://img.shields.io/badge/License-Proprietary-red)](#)
@@ -70,60 +70,69 @@ Repositori ini ditata secara modular untuk memisahkan logika database, skenario 
 
 ```text
 webgis/
-├── db/                         # Skema database lokal & eksportir data (PostgreSQL)
+├── .github/
+│   └── workflows/
+│       └── ci.yml              # CI otomatis (TypeScript strict, Vitest, Vite build, SW & config check)
+├── db/                         # Skema database lokal & migrasi RLS (PostgreSQL)
+│   ├── migrations/             # Migrasi keamanan RLS & RPC SECURITY DEFINER
 │   ├── schema.sql              # Skema tabel dasar, foreign keys, triggers, dan index
-│   ├── rls_policies.sql        # Kebijakan Row-Level Security (RLS) untuk keamanan baca-tulis
-│   └── push_notifications.sql  # Tabel pendaftaran push notification VAPID
+│   ├── rls_policies.sql        # Kebijakan Row-Level Security (RLS) ketat
+│   └── push_notifications.sql  # Tabel & RPC pendaftaran push notification VAPID
 ├── e2e/                        # Skenario pengujian integrasi visual (Playwright E2E)
 │   └── webgis.spec.ts          # Rangkaian tes 5 skenario utama lintas browser
 ├── public/                     # Aset statis public (tidak dibundel oleh compiler)
-│   ├── data/                   # File GeoJSON batas administrasi desa/kelurahan Bali
+│   ├── data/                   # File GeoJSON batas administrasi desa/kelurahan Bali (tersimplifikasi)
 │   ├── icons/                  # Ikon resolusi tinggi & logo splash PWA
-│   ├── sw.js                   # Service Worker utama (Caching & Push Message handler)
+│   ├── sw.js                   # Service Worker utama (Caching + Eviction & Push Handler)
 │   └── manifest.json           # Manifest PWA untuk instalasi di Android/iOS/Desktop
 ├── src/                        # Kode sumber React & TypeScript utama
 │   ├── assets/                 # Logo instansi pendukung format WebP terkompresi
 │   ├── components/             # Komponen UI modular
-│   │   ├── ui/                 # Komponen UI visual dasar (Button, Dialog, Accordion via shadcn)
+│   │   ├── ErrorBoundary.tsx   # Pembatas error rendering global & komponen berat
+│   │   ├── controls/           # Kontrol legenda PET, time slider, bahasa, dan sumber data
+│   │   ├── header/             # Header judul peta WebGIS
 │   │   ├── map/                # Komponen rendering peta Leaflet (LeafletMap.tsx)
-│   │   ├── chart/              # (Recharts) Visualisasi grafik tren kenyamanan
-│   │   ├── sidebar/            # Panel pencarian & daftar destinasi wisata (DestinationSidebar.tsx)
-│   │   ├── popup/              # Detail parameter cuaca & saran aktivitas (WeatherPopup.tsx)
+│   │   ├── notifications/      # Tombol toggle pendaftaran notifikasi push
+│   │   ├── popup/              # Detail parameter cuaca & grafik tren (WeatherPopup.tsx)
 │   │   ├── pwa/                # Prompt dialog instalasi PWA (InstallPrompt.tsx)
-│   │   └── notifications/      # Tombol toggle pendaftaran notifikasi push
-│   ├── data/                   # Adapter API database (supabaseQueries.ts)
-│   ├── hooks/                  # React Hooks kustom (geolocation, monitoring batch realtime, dsb)
-│   ├── lib/                    # Utilitas global (i18n, timezone, pushNotification, pet)
+│   │   ├── sidebar/            # Panel pencarian & daftar destinasi wisata (DestinationSidebar.tsx)
+│   │   └── ui/                 # Komponen UI visual dasar (Accordion, Button, Select, Slider, Toast, Tooltip)
+│   ├── data/                   # Adapter API database & paginasi batch (supabaseQueries.ts)
+│   ├── hooks/                  # React Hooks kustom (monitoring batch realtime, toast)
+│   ├── lib/                    # Utilitas global (i18n, timezone, pushNotification, registerSw, pet)
 │   ├── pages/                  # Halaman dasbor utama (Index.tsx)
 │   ├── test/                   # Setup pengujian unit & mocks (Vitest)
-│   ├── App.tsx                 # Entrypoint utama router aplikasi
-│   └── main.tsx                # File inisialisasi React ke DOM
-├── supabase/                   # Konfigurasi lokal Supabase & Edge Functions
-└── vite.config.ts              # Konfigurasi bundler Vite dan Vitest
+│   ├── App.tsx                 # Entrypoint utama router aplikasi & ErrorBoundary
+│   └── main.tsx                # File inisialisasi React & registrasi Service Worker
+├── supabase/                   # Konfigurasi lokal Supabase & Edge Functions (Deno)
+├── vercel.json                 # Konfigurasi deployment Vercel (Security Headers, CSP, Cache, SPA Rewrites)
+└── vite.config.ts              # Konfigurasi bundler Vite, code-splitting, dan Vitest
 ```
 
 ---
 
 ## Fitur Utama
 
-- **Peta Choropleth Dinamis (Leaflet)**: Visualisasi spasial tingkat kenyamanan menggunakan basemap **OpenStreetMap (OSM)** yang responsif terhadap perubahan waktu.
-- **Grafik Tren Kenyamanan (Recharts)**: Diagram area bergradien warna dinamis sesuai kategori kenyamanan termal PET diiringi garis putus-putus (*dashed line*) untuk tren suhu udara (°C).
+- **Peta Choropleth Dinamis & Efisien (Leaflet)**: Visualisasi spasial tingkat kenyamanan menggunakan basemap **OpenStreetMap (OSM)** dan GeoJSON tersimplifikasi (`~127 KB`) yang diperbarui melalui `setStyle()` ringan tanpa membuat ulang layer pada tiap perubahan waktu.
+- **Grafik Tren Kenyamanan (Recharts Lazy-Loaded)**: Diagram area bergradien warna dinamis sesuai kategori kenyamanan termal PET diiringi garis putus-putus (*dashed line*) untuk tren suhu udara (°C), dimuat secara *lazy* pada chunk terpisah (`vendor-charts`) hanya saat popup dibuka.
 - **Sinkronisasi Waktu Interaktif**: Mengklik titik mana pun pada grafik tren akan menyelaraskan jam aktif dasbor dan peta secara global.
-- **Toleransi Pencocokan Waktu (Fuzzy Matching)**: Penanganan ketidakcocokan waktu data BMKG melalui pencarian data terdekat dengan batas toleransi ±90 menit.
-- **Pre-fetching Gambar Paralel (Offline-First)**: Secara otomatis mengunduh **49 gambar destinasi wisata** ke cache lokal browser (`bali-pet-images-v1`) pada saat inisialisasi peta guna mencegah gambar rusak saat luring.
-- **Service Worker Auto-Update**: Mendeteksi push notifikasi batch data cuaca baru dan memicu pembaruan data di latar belakang tanpa mengharuskan pengguna memuat ulang halaman secara manual.
-- **Optimasi Produksi (Zero Logs)**: Menonaktifkan log konsol browser (`console.log`, `console.debug`) di lingkungan produksi secara otomatis untuk privasi data dan peningkatan kinerja.
+- **Toleransi Pencocokan Waktu & Paginasi Batch**: Penanganan ketidakcocokan waktu data BMKG melalui pencarian data terdekat (±90 menit) serta pengambilan data terpaginasi (`1000` baris/halaman) guna mencegah pemotongan data pada batch besar.
+- **Keamanan Berlapis (Defense-in-Depth)**:
+  - Kebijakan RLS ketat pada `push_subscriptions` menggunakan fungsi RPC `SECURITY DEFINER`, autentikasi secret/service-role pada Supabase Edge Functions, sanitasi URL same-origin di `sw.js`, tooltip Leaflet berbasis DOM aman dari XSS, serta *HTTP Security Headers* lengkap (`CSP`, `HSTS`, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`) di `vercel.json`.
+- **On-Demand Caching & Service Worker Auto-Update**: Menyimpan gambar destinasi dan ubin peta sesuai permintaan dengan pembatasan entri (*eviction*), serta mendeteksi push notifikasi batch baru untuk pembaruan data otomatis di latar belakang.
+- **Optimasi Produksi**: Menonaktifkan log verbose (`console.log`, `console.warn`, `console.info`, `console.debug`) saat `VITE_APP_ENV=production` sembari mempertahankan `console.error` untuk observabilitas.
 
 ---
 
 ## Spesifikasi Teknologi (Tech Stack)
 
 *   **UI Library**: React v18.3.1
-*   **Bahasa Pemrograman**: TypeScript v5.8.3
-*   **Bundler & Test Runner**: Vite v7.3.0 + SWC Compiler
-*   **Styling**: Tailwind CSS v3.4.17 + shadcn/ui
-*   **Mapping Engine**: Leaflet v1.9.4 + React-Leaflet
-*   **Database Cloud**: Supabase (PostgreSQL)
+*   **Bahasa Pemrograman**: TypeScript v5.8.3 (`strict: true`)
+*   **Bundler & Test Runner**: Vite v7.3.0 + SWC Compiler & Vitest v4.1.5
+*   **Styling**: Tailwind CSS v3.4.17 + shadcn/ui (Radix Primitives)
+*   **Mapping & Charting**: Leaflet v1.9.4 & Recharts v2.15.4
+*   **Database & Edge Runtime**: Supabase (PostgreSQL + Realtime + Deno Edge Functions)
+*   **Hosting & Security Headers**: Vercel (`vercel.json`)
 
 ---
 
@@ -147,7 +156,9 @@ Buat berkas `.env.local` di direktori root `webgis/` dan masukkan konfigurasi Su
 VITE_SUPABASE_URL=https://proyek-anda.supabase.co
 VITE_SUPABASE_ANON_KEY=token_anonim_supabase_anda
 VITE_VAPID_PUBLIC_KEY=kunci_publik_push_notifikasi_anda
+VITE_APP_ENV=development
 ```
+> *Catatan Keamanan: Jangan pernah menambahkan `VAPID_PRIVATE_KEY` atau `SUPABASE_SERVICE_ROLE_KEY` dengan awalan `VITE_`. Kunci privat hanya boleh disimpan di Supabase Edge Function Secrets.*
 
 ### 4. Menjalankan di Server Lokal
 Mulai server pengembangan lokal:
@@ -156,9 +167,10 @@ npm run dev
 ```
 Aplikasi akan berjalan di alamat [http://127.0.0.1:8080](http://127.0.0.1:8080).
 
-### 5. Build Produksi
-Lakukan build kompilasi produksi untuk menghasilkan bundel kode teroptimasi:
+### 5. Build Produksi & Cek Tipe
+Lakukan pengecekan TypeScript ketat dan build kompilasi produksi untuk menghasilkan bundel kode teroptimasi:
 ```bash
+npx tsc -p tsconfig.app.json --noEmit
 npm run build
 npm run preview
 ```
@@ -171,7 +183,7 @@ Aplikasi WebGIS dilengkapi dengan dua metode pengujian komprehensif untuk memast
 
 ### 1. Pengujian Unit (Vitest)
 Digunakan untuk memverifikasi logika deterministik (seperti fuzzy matching waktu, konversi timezone WITA, klasifikasi PET, multibahasa, dan state toggle notifikasi).
-*   **Cakupan**: **61 skenario pengujian** dengan **100% Code Coverage** (Statements, Branches, Functions, Lines) pada modul logika kritis.
+*   **Cakupan**: **63 skenario pengujian** (across 13 berkas test) termasuk proteksi XSS tooltip peta, paginasi query, ErrorBoundary, fuzzy matching waktu, konversi timezone WITA, klasifikasi PET, multibahasa, dan state toggle notifikasi.
 *   **Perintah menjalankan tes**:
     ```bash
     # Eksekusi tes unit biasa (CLI)
@@ -212,10 +224,10 @@ Baris komentar dalam kode sumber (`webgis/src/`) telah disederhanakan untuk menj
 ## Offline Mode & PWA Architecture
 
 Aplikasi ini menggunakan teknologi Progressive Web App (PWA) untuk mendukung akses luring penuh (*fully offline support*):
-1.  **Caching Strategis**:
-    *   `CACHE_NAME` (`bali-pet-v1`): Menyimpan aset statis yang stabil (HTML, manifest, ikon splash screen, GeoJSON peta).
-    *   `IMAGE_CACHE` (`bali-pet-images-v1`): Menyimpan gambar objek wisata yang di-prefetch secara paralel di latar belakang.
-    *   `API_CACHE` (`bali-pet-api-v1`): Menyimpan respons data JSON prakiraan cuaca dari Supabase REST API menggunakan strategi *Network-First falling back to Cache*.
+1.  **Caching Strategis & Eviction**:
+    *   `CACHE_NAME` (`bali-pet-v2`): Menyimpan aset statis yang stabil (HTML, manifest, ikon splash screen, GeoJSON peta).
+    *   `IMAGE_CACHE` (`bali-pet-images-v2`): Menyimpan gambar objek wisata & ubin peta secara *on-demand* (Cache-First) dengan batas maksimum **150 entri**.
+    *   `API_CACHE` (`bali-pet-api-v2`): Menyimpan respons data JSON dari tabel publik Supabase REST API (*Network-First falling back to Cache*, maks **30 entri**), mengecualikan endpoint sensitif (`push_subscriptions`, `rpc/`), serta otomatis menghapus cache `weather_forecasts` lama saat push batch baru diterima.
 2.  **Penanganan Luring Komponen Peta**:
     Service worker mengintersept kegagalan unduhan ubin peta OpenStreetMap (OSM) saat offline dan mengembalikan status `503 Service Unavailable` secara anggun alih-alih memicu uncaught promise rejection pada peta Leaflet.
 3.  **Penanganan Luring WebSocket**:

@@ -49,13 +49,82 @@ interface WeatherPopupProps {
   forecastList?: WeatherForecast[];
 }
 
+interface ChartTooltipPayloadItem {
+  payload: {
+    fullTimeLabel: string;
+    pet: number;
+    temp: number;
+  };
+}
+
+interface CustomChartTooltipProps {
+  active?: boolean;
+  payload?: ChartTooltipPayloadItem[];
+  standard: PETStandard;
+  lang: 'id' | 'en';
+  tempLabel: string;
+}
+
+function CustomChartTooltip({ active, payload, standard, lang, tempLabel }: CustomChartTooltipProps) {
+  if (active && payload && payload.length) {
+    const data = payload[0].payload;
+    const category = classifyPet(data.pet, standard);
+    const range = PET_RANGES[standard][category];
+    const categoryLabel = lang === 'en' ? range.label : range.labelId;
+    const color = PET_COLORS[category];
+
+    return (
+      <div className="bg-card text-card-foreground p-3 rounded-lg shadow-lg border border-border text-xs min-w-[150px]">
+        <p className="font-semibold text-muted-foreground mb-1">{data.fullTimeLabel}</p>
+        <div className="flex items-center justify-between gap-4 mt-1">
+          <span>PET:</span>
+          <span className="font-bold font-mono text-sm" style={{ color }}>{data.pet.toFixed(1)}°C</span>
+        </div>
+        <div className="flex items-center justify-between gap-4 mt-1">
+          <span>{tempLabel}:</span>
+          <span className="font-bold font-mono text-sm text-foreground">{data.temp.toFixed(1)}°C</span>
+        </div>
+        <div className="flex items-center justify-between gap-4 mt-1">
+          <span>Status:</span>
+          <span className="font-semibold" style={{ color }}>{categoryLabel}</span>
+        </div>
+      </div>
+    );
+  }
+  return null;
+}
+
+interface CustomDotProps {
+  cx?: number;
+  cy?: number;
+  payload?: { pet: number };
+  standard: PETStandard;
+  radius: number;
+  strokeWidth: number;
+}
+
+function CustomChartDot({ cx, cy, payload, standard, radius, strokeWidth }: CustomDotProps) {
+  if (!cx || !cy || !payload) return null;
+  const category = classifyPet(payload.pet, standard);
+  const color = PET_COLORS[category];
+  return (
+    <circle
+      cx={cx}
+      cy={cy}
+      r={radius}
+      fill={color}
+      stroke="#ffffff"
+      strokeWidth={strokeWidth}
+    />
+  );
+}
+
 export default function WeatherPopup({
   destinationName,
   heroImageUrl,
   villageName,
   district,
   regency,
-  villageId,
   forecast,
   currentTime,
   times,
@@ -70,7 +139,6 @@ export default function WeatherPopup({
   const { t, lang } = useI18n();
   const dfLocale = lang === 'en' ? enUS : id;
   const reduceMotion = useReducedMotion();
-  const ranges = PET_RANGES[standard];
 
   const [activeTab, setActiveTab] = useState<'current' | 'trend'>('current');
 
@@ -90,70 +158,7 @@ export default function WeatherPopup({
         forecast: f,
       };
     });
-  }, [forecastList]);
-
-  const CustomChartTooltip = ({ active, payload }: any) => {
-    if (active && payload && payload.length) {
-      const data = payload[0].payload;
-      const category = classifyPet(data.pet, standard);
-      const range = PET_RANGES[standard][category];
-      const categoryLabel = lang === 'en' ? range.label : range.labelId;
-      const color = PET_COLORS[category];
-
-      return (
-        <div className="bg-card text-card-foreground p-3 rounded-lg shadow-lg border border-border text-xs min-w-[150px]">
-          <p className="font-semibold text-muted-foreground mb-1">{data.fullTimeLabel}</p>
-          <div className="flex items-center justify-between gap-4 mt-1">
-            <span>PET:</span>
-            <span className="font-bold font-mono text-sm" style={{ color }}>{data.pet.toFixed(1)}°C</span>
-          </div>
-          <div className="flex items-center justify-between gap-4 mt-1">
-            <span>{t('popup_weather_temp')}:</span>
-            <span className="font-bold font-mono text-sm text-foreground">{data.temp.toFixed(1)}°C</span>
-          </div>
-          <div className="flex items-center justify-between gap-4 mt-1">
-            <span>Status:</span>
-            <span className="font-semibold" style={{ color }}>{categoryLabel}</span>
-          </div>
-        </div>
-      );
-    }
-    return null;
-  };
-
-  const CustomDot = (props: any) => {
-    const { cx, cy, payload } = props;
-    if (!cx || !cy) return null;
-    const category = classifyPet(payload.pet, standard);
-    const color = PET_COLORS[category];
-    return (
-      <circle
-        cx={cx}
-        cy={cy}
-        r={3.5}
-        fill={color}
-        stroke="#ffffff"
-        strokeWidth={1.5}
-      />
-    );
-  };
-
-  const CustomActiveDot = (props: any) => {
-    const { cx, cy, payload } = props;
-    if (!cx || !cy) return null;
-    const category = classifyPet(payload.pet, standard);
-    const color = PET_COLORS[category];
-    return (
-      <circle
-        cx={cx}
-        cy={cy}
-        r={5.5}
-        fill={color}
-        stroke="#ffffff"
-        strokeWidth={2}
-      />
-    );
-  };
+  }, [forecastList, t]);
 
   const HERO_FALLBACK_URL = '/image-fallback.webp';
   const desiredHeroSrcRaw = (heroImageUrl ?? '').trim();
@@ -483,7 +488,15 @@ export default function WeatherPopup({
                     axisLine={false}
                     tick={{ fill: 'hsl(var(--muted-foreground))', fontSize: 10 }}
                   />
-                  <RechartsTooltip content={<CustomChartTooltip />} />
+                  <RechartsTooltip
+                    content={
+                      <CustomChartTooltip
+                        standard={standard}
+                        lang={lang}
+                        tempLabel={t('popup_weather_temp')}
+                      />
+                    }
+                  />
                   <Area
                     type="monotone"
                     dataKey="pet"
@@ -491,8 +504,8 @@ export default function WeatherPopup({
                     strokeWidth={2.5}
                     fillOpacity={1}
                     fill="url(#fillGradient)"
-                    dot={<CustomDot />}
-                    activeDot={<CustomActiveDot />}
+                    dot={<CustomChartDot standard={standard} radius={3.5} strokeWidth={1.5} />}
+                    activeDot={<CustomChartDot standard={standard} radius={5.5} strokeWidth={2} />}
                   />
                   <Line
                     type="monotone"

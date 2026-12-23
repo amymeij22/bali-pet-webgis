@@ -38,21 +38,24 @@ const CATEGORY_ORDER: ThermalCategory[] = [
   'very_cold',
 ];
 
-export default function PETLegend({ standard, onStandardChange }: PETLegendProps) {
+interface LegendContentProps {
+  standard: PETStandard;
+  onStandardChange: (standard: PETStandard) => void;
+  onOpenInfo: () => void;
+}
+
+function LegendContent({ standard, onStandardChange, onOpenInfo }: LegendContentProps) {
   const { lang, t } = useI18n();
-  const reduceMotion = useReducedMotion();
-  const [isMobileOpen, setIsMobileOpen] = useState(false);
-  const [isInfoOpen, setIsInfoOpen] = useState(false);
   const ranges = PET_RANGES[standard];
 
-  const LegendContent = () => (
+  return (
     <>
       {/* Header with Standard Selector */}
       <div className="flex items-center justify-between mb-3">
         <div className="flex items-center gap-2">
           <span className="text-xs sm:text-sm font-semibold text-foreground">{t('pet_standard_label')}</span>
           <button
-            onClick={() => setIsInfoOpen(true)}
+            onClick={onOpenInfo}
             className="p-1 rounded-full hover:bg-secondary/50 transition-colors"
             aria-label={t('pet_info_aria')}
           >
@@ -108,6 +111,13 @@ export default function PETLegend({ standard, onStandardChange }: PETLegendProps
       </div>
     </>
   );
+}
+
+export default function PETLegend({ standard, onStandardChange }: PETLegendProps) {
+  const { t } = useI18n();
+  const reduceMotion = useReducedMotion();
+  const [isMobileOpen, setIsMobileOpen] = useState(false);
+  const [isInfoOpen, setIsInfoOpen] = useState(false);
 
   return (
     <>
@@ -118,7 +128,11 @@ export default function PETLegend({ standard, onStandardChange }: PETLegendProps
         transition={reduceMotion ? { duration: 0 } : { delay: 0.15, duration: 0.14, ease: 'easeOut' }}
         className="hidden xl:block fixed right-4 top-4 z-30 map-control w-[200px] pointer-events-auto"
       >
-        <LegendContent />
+        <LegendContent
+          standard={standard}
+          onStandardChange={onStandardChange}
+          onOpenInfo={() => setIsInfoOpen(true)}
+        />
       </motion.div>
 
       {/* Mobile: Overlay button */}
@@ -161,7 +175,11 @@ export default function PETLegend({ standard, onStandardChange }: PETLegendProps
               transition={reduceMotion ? { duration: 0 } : { duration: 0.14, ease: 'easeOut' }}
               className="relative z-10 glass-panel rounded-xl p-4 w-[280px]"
             >
-              <LegendContent />
+              <LegendContent
+                standard={standard}
+                onStandardChange={onStandardChange}
+                onOpenInfo={() => setIsInfoOpen(true)}
+              />
             </motion.div>
           </motion.div>
         )}

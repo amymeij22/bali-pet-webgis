@@ -8,7 +8,7 @@ import type { WeatherForecast } from '@/data/supabaseQueries';
 vi.mock('recharts', () => {
   return {
     ResponsiveContainer: ({ children }: any) => <div data-testid="responsive-container">{children}</div>,
-    AreaChart: ({ children, onClick, data }: any) => {
+    AreaChart: ({ children, onClick }: any) => {
       return (
         <div 
           data-testid="area-chart" 
@@ -137,7 +137,7 @@ describe('WeatherPopup hero image', () => {
       </I18nProvider>
     );
 
-    const img = document.querySelector('img');
+    const img = document.querySelector('img')!;
     expect(img).toBeTruthy();
     fireEvent.error(img);
     expect(img.getAttribute('src') ?? '').toBe('/image-fallback.webp');

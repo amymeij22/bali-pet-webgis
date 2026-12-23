@@ -1,13 +1,15 @@
-import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
+import { lazy, Suspense, useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import LeafletMap from '@/components/map/LeafletMap';
 import DestinationSidebar from '@/components/sidebar/DestinationSidebar';
 import PETLegend from '@/components/controls/PETLegend';
 import TimeSlider from '@/components/controls/TimeSlider';
-import WeatherPopup from '@/components/popup/WeatherPopup';
 import MapHeader from '@/components/header/MapHeader';
 import DataSourceCard from '@/components/controls/DataSourceCard';
+import { ErrorBoundary } from '@/components/ErrorBoundary';
 import type { PETStandard } from '@/lib/pet';
+
+const WeatherPopup = lazy(() => import('@/components/popup/WeatherPopup'));
 import { 
   getLatestBatch, 
   getDestinationsWithVillage, 
@@ -128,30 +130,20 @@ const Index = () => {
   );
 
   // ---------------------------------------------------------------------------
-  // Init: load destinations + batch saat pertama buka
+  // Init: load destinations + latest batch secara paralel saat pertama buka
   // SW akan otomatis serve data dari cache jika offline
   // ---------------------------------------------------------------------------
   useEffect(() => {
     (async () => {
       try {
-        // Load destinations (SW akan serve dari API cache jika offline)
-        const dests = await getDestinationsWithVillage();
+        const [dests, latest] = await Promise.all([
+          getDestinationsWithVillage(),
+          getLatestBatch(),
+        ]);
         setDestinations(dests);
 
-        // Prefetch destination images in the background if online
-        if (navigator.onLine && dests && dests.length > 0) {
-          setTimeout(() => {
-            console.log('[Index] Prefetching destination images for offline cache...');
-            dests.forEach((d) => {
-              if (d.image_url) {
-                fetch(d.image_url, { mode: 'cors' }).catch(() => {});
-              }
-            });
-          }, 3000);
-        }
-
-        const grouped: Record<string, any> = {};
-        dests.forEach((d: any) => {
+        const grouped: Record<string, VillageWithDestinations> = {};
+        dests.forEach((d) => {
           const vid = d.village_id;
           if (!grouped[vid]) {
             grouped[vid] = {
@@ -175,12 +167,10 @@ const Index = () => {
         });
         setVillagesWithDestinations(Object.values(grouped));
 
-        const latest = await getLatestBatch();
         if (latest) {
           await loadBatchForecasts(latest);
         }
       } catch (err) {
-        // eslint-disable-next-line no-console
         console.error('[Index] Failed to init data:', err);
         // Jika offline & SW belum cache → destinations kosong, app tetap jalan (peta muncul)
       }
@@ -431,15 +421,16 @@ const Index = () => {
     <div className="relative h-screen w-screen overflow-hidden bg-background">
 
       {/* Full-bleed Map */}
-      <LeafletMap
-        selectedTime={selectedTime}
-        petStandard={petStandard}
-        onVillageClick={handleVillageClick}
-        highlightedVillage={activeVillage?.id}
-        highlightedKdepum={activeVillage?.kdepumCode}
-        villagesByKdepum={villagesByKdepum}
-        choropleth={choropleth}
-      />
+      <ErrorBoundary fallback={<div className="absolute inset-0 z-0 flex items-center justify-center bg-muted text-sm text-muted-foreground">Peta gagal dimuat.</div>}>
+        <LeafletMap
+          petStandard={petStandard}
+          onVillageClick={handleVillageClick}
+          highlightedVillage={activeVillage?.id}
+          highlightedKdepum={activeVillage?.kdepumCode}
+          villagesByKdepum={villagesByKdepum}
+          choropleth={choropleth}
+        />
+      </ErrorBoundary>
 
       {/* Header */}
       <MapHeader />
@@ -516,32 +507,36 @@ const Index = () => {
 
             {/* Popup */}
             <div className="relative z-10">
-              <WeatherPopup
-                destinationName={
-                  activeVillage.destinations?.find((d) => d.id === activeVillage.selectedDestinationId)?.name ??
-                  activeVillage.destinations?.[0]?.name ??
-                  activeVillage.villageName
-                }
-                heroImageUrl={
-                  activeVillage.destinations?.find((d) => d.id === activeVillage.selectedDestinationId)?.imageUrl ??
-                  activeVillage.destinations?.[0]?.imageUrl ??
-                  null
-                }
-                villageName={activeVillage.villageName}
-                district={activeVillage.district}
-                regency={activeVillage.regency}
-                villageId={activeVillage.id}
-                forecast={popupForecast}
-                currentTime={selectedTime}
-                times={times}
-                standard={petStandard}
-                onClose={handlePopupClose}
-                onTimeChange={handleTimeChange}
-                destinations={activeVillage.destinations}
-                selectedDestinationId={activeVillage.selectedDestinationId}
-                onDestinationChange={handleDestinationChangeInPopup}
-                forecastList={activeVillage.selectedDestinationId ? forecastListsByDestination.get(activeVillage.selectedDestinationId) : undefined}
-              />
+              <ErrorBoundary fallback={null}>
+                <Suspense fallback={null}>
+                  <WeatherPopup
+                    destinationName={
+                      activeVillage.destinations?.find((d) => d.id === activeVillage.selectedDestinationId)?.name ??
+                      activeVillage.destinations?.[0]?.name ??
+                      activeVillage.villageName
+                    }
+                    heroImageUrl={
+                      activeVillage.destinations?.find((d) => d.id === activeVillage.selectedDestinationId)?.imageUrl ??
+                      activeVillage.destinations?.[0]?.imageUrl ??
+                      null
+                    }
+                    villageName={activeVillage.villageName}
+                    district={activeVillage.district}
+                    regency={activeVillage.regency}
+                    villageId={activeVillage.id}
+                    forecast={popupForecast}
+                    currentTime={selectedTime}
+                    times={times}
+                    standard={petStandard}
+                    onClose={handlePopupClose}
+                    onTimeChange={handleTimeChange}
+                    destinations={activeVillage.destinations}
+                    selectedDestinationId={activeVillage.selectedDestinationId}
+                    onDestinationChange={handleDestinationChangeInPopup}
+                    forecastList={activeVillage.selectedDestinationId ? forecastListsByDestination.get(activeVillage.selectedDestinationId) : undefined}
+                  />
+                </Suspense>
+              </ErrorBoundary>
             </div>
           </motion.div>
         )}

@@ -1,7 +1,8 @@
 import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
-import { Download, X } from 'lucide-react';
+import { Download } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { useToast } from '@/hooks/use-toast';
 import { useI18n } from '@/lib/i18n';
 
 interface BeforeInstallPromptEvent extends Event {
@@ -14,6 +15,7 @@ const AUTO_CLOSE_DELAY = 6000; // 6 seconds (between 4-7 seconds range)
 
 export default function InstallPrompt() {
   const { t } = useI18n();
+  const { toast } = useToast();
   const reduceMotion = useReducedMotion();
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [showPrompt, setShowPrompt] = useState(false);
@@ -21,7 +23,8 @@ export default function InstallPrompt() {
   const [isStandalone, setIsStandalone] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
   const [isInstalled, setIsInstalled] = useState(false);
-  const autoCloseTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const autoCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const showTimersRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
 
   useEffect(() => {
     // Debug logging
@@ -86,7 +89,7 @@ export default function InstallPrompt() {
       setDeferredPrompt(e as BeforeInstallPromptEvent);
       
       // Show prompt after 15 seconds (user sudah lihat konten)
-      setTimeout(() => {
+      const timerId = setTimeout(() => {
         // Hanya tampilkan jika belum dalam standalone mode dan belum terinstall
         const alreadyInstalled = localStorage.getItem('pwa-installed') === 'true';
         if (!isStandaloneMode && !alreadyInstalled) {
@@ -94,6 +97,7 @@ export default function InstallPrompt() {
           setShowPrompt(true);
         }
       }, INSTALL_PROMPT_DELAY);
+      showTimersRef.current.push(timerId);
     };
 
     // Listen to appinstalled event
@@ -128,13 +132,14 @@ export default function InstallPrompt() {
       // Show prompt for Android even without beforeinstallprompt event
       // (user can manually install via browser menu)
       if (shouldShow) {
-        setTimeout(() => {
+        const timerId = setTimeout(() => {
           const checkInstalledAgain = localStorage.getItem('pwa-installed') === 'true';
           if (!checkInstalledAgain) {
             console.log('[PWA] Showing manual install prompt for mobile');
             setShowPrompt(true);
           }
         }, INSTALL_PROMPT_DELAY);
+        showTimersRef.current.push(timerId);
       }
     }
 
@@ -143,19 +148,22 @@ export default function InstallPrompt() {
       const dismissed = localStorage.getItem('pwa-install-dismissed');
       const alreadyInstalled = localStorage.getItem('pwa-installed') === 'true';
       if (!dismissed && !alreadyInstalled) {
-        setTimeout(() => {
+        const timerId = setTimeout(() => {
           const checkInstalledAgain = localStorage.getItem('pwa-installed') === 'true';
           if (!checkInstalledAgain) {
             console.log('[PWA] Showing iOS install prompt');
             setShowPrompt(true);
           }
         }, INSTALL_PROMPT_DELAY);
+        showTimersRef.current.push(timerId);
       }
     }
 
     return () => {
       window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
       window.removeEventListener('appinstalled', handleAppInstalled);
+      showTimersRef.current.forEach((id) => clearTimeout(id));
+      showTimersRef.current = [];
     };
   }, []);
 
@@ -196,13 +204,16 @@ export default function InstallPrompt() {
   };
 
   const showManualInstructions = () => {
-    if (isIOS) {
-      alert('Untuk menginstall aplikasi:\n\n1. Tap tombol Share (□↑) di bagian bawah\n2. Scroll dan pilih "Add to Home Screen"\n3. Tap "Add" untuk menginstall');
-    } else if (isMobile) {
-      alert('Untuk menginstall aplikasi:\n\n1. Tap menu (⋮) di pojok kanan atas\n2. Pilih "Install app" atau "Add to Home screen"\n3. Tap "Install" untuk menginstall\n\nAtau buka menu browser dan cari opsi "Install"');
-    } else {
-      alert('Untuk menginstall aplikasi:\n\n1. Klik ikon install (➕) di address bar\n2. Atau buka menu browser (⋮) → "Install Bali PET"\n\nPastikan browser mendukung PWA (Chrome, Edge, atau Opera)');
-    }
+    const description = isIOS
+      ? 'Tap Share (□↑) lalu pilih "Add to Home Screen" → "Add".'
+      : isMobile
+        ? 'Tap menu browser (⋮) lalu pilih "Install app" / "Add to Home screen".'
+        : 'Klik ikon Install (➕) di address bar atau menu browser (⋮) → "Install Bali PET".';
+
+    toast({
+      title: t('pwa_install_title'),
+      description,
+    });
     setShowPrompt(false);
     localStorage.setItem('pwa-install-dismissed', Date.now().toString());
   };

@@ -1,5 +1,5 @@
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
-import { Info, X } from 'lucide-react';
+import { Info } from 'lucide-react';
 import { useState } from 'react';
 import { cn } from '@/lib/utils';
 import { useI18n } from '@/lib/i18n';
@@ -12,7 +12,6 @@ export default function DataSourceCard({ className }: DataSourceCardProps) {
   const { t } = useI18n();
   const reduceMotion = useReducedMotion();
   const [isOpen, setIsOpen] = useState(false);
-  const [showDesktopCard, setShowDesktopCard] = useState(true);
 
   return (
     <>

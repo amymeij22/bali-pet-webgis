@@ -4,11 +4,6 @@ import { describe, expect, test, vi } from 'vitest';
 import NotificationToggle from '@/components/notifications/NotificationToggle';
 import { I18nProvider } from '@/lib/i18n';
 
-declare global {
-  // eslint-disable-next-line no-var
-  var Notification: any;
-}
-
 const toastSpy = vi.fn();
 vi.mock('@/hooks/use-toast', () => ({
   useToast: () => ({ toast: toastSpy }),
@@ -71,8 +66,8 @@ describe('NotificationToggle (prod logic)', () => {
     vi.mocked(pushNotification.getCurrentSubscription).mockResolvedValue(null as any);
     vi.mocked(pushNotification.subscribeToPushNotifications).mockResolvedValue({ endpoint: 'x' } as any);
 
-    globalThis.Notification = {
-      requestPermission: vi.fn(async () => 'denied'),
+    (globalThis as any).Notification = {
+      requestPermission: vi.fn(async () => 'denied' as NotificationPermission),
     };
 
     const user = userEvent.setup();
@@ -115,8 +110,8 @@ describe('NotificationToggle (prod logic)', () => {
     vi.mocked(pushNotification.getCurrentSubscription).mockResolvedValue(null as any);
     vi.mocked(pushNotification.subscribeToPushNotifications).mockResolvedValue({ endpoint: 'x' } as any);
 
-    globalThis.Notification = {
-      requestPermission: vi.fn(async () => 'granted'),
+    (globalThis as any).Notification = {
+      requestPermission: vi.fn(async () => 'granted' as NotificationPermission),
     };
 
     const user = userEvent.setup();

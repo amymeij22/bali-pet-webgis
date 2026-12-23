@@ -37,6 +37,7 @@ Simpan Public Key dan Private Key yang dihasilkan.
 supabase secrets set VAPID_PUBLIC_KEY=your_public_key
 supabase secrets set VAPID_PRIVATE_KEY=your_private_key
 supabase secrets set VAPID_SUBJECT=mailto:your-email@example.com
+supabase secrets set PUSH_WEBHOOK_SECRET=your_random_webhook_secret
 ```
 
 ### 6. Deploy Function
@@ -56,8 +57,10 @@ supabase functions deploy send-push-notification
    - **Function**: `send-push-notification`
    - **HTTP Method**: `POST`
    - **HTTP Headers**: 
-     - Add auth header with service key
-     - Content-Type: application/json
+     - `Authorization: Bearer <SUPABASE_SERVICE_ROLE_KEY>` **atau** `x-webhook-secret: <PUSH_WEBHOOK_SECRET>` (request dengan `ANON_KEY` saja akan ditolak `401 Unauthorized`)
+     - `Content-Type: application/json`
+
+   *(Untuk fungsi pengujian `test-push-notification`, set juga secret `PUSH_ADMIN_SECRET` dan kirim melalui header `x-admin-secret` atau `Authorization: Bearer <SUPABASE_SERVICE_ROLE_KEY>`.)*
 
 3. **Filter**: 
    - Add filter: `is_latest = true` (optional, atau handle di function)

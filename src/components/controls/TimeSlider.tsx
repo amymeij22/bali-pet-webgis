@@ -1,5 +1,4 @@
 import { useMemo, useEffect, useCallback, useRef } from 'react';
-import { useReducedMotion } from 'framer-motion';
 import { ChevronLeft, ChevronRight, Play, Pause } from 'lucide-react';
 import { format, isSameDay } from 'date-fns';
 import { enUS, id } from 'date-fns/locale';
@@ -23,8 +22,7 @@ interface TimeSliderProps {
 export default function TimeSlider({ selectedTime, times, producedAt, isPlaying, onPlayChange, onTimeChange }: TimeSliderProps) {
   const { t, lang } = useI18n();
   const dfLocale = lang === 'en' ? enUS : id;
-  const reduceMotion = useReducedMotion();
-  const intervalRef = useRef<NodeJS.Timeout | null>(null);
+  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const hasData = times.length > 0;
 
   const currentIndex = useMemo(() => {
@@ -82,10 +80,12 @@ export default function TimeSlider({ selectedTime, times, producedAt, isPlaying,
     onPlayChange(!isPlaying);
   }, [isPlaying, onPlayChange]);
 
-  // Handle autoplay
+  const handleNextRef = useRef(handleNext);
+  handleNextRef.current = handleNext;
+
+  // Handle autoplay without recreating interval on every tick
   useEffect(() => {
     if (!hasData) {
-      // Stop playing if no data
       if (isPlaying) {
         onPlayChange(false);
       }
@@ -94,21 +94,20 @@ export default function TimeSlider({ selectedTime, times, producedAt, isPlaying,
 
     if (isPlaying) {
       intervalRef.current = setInterval(() => {
-        handleNext();
+        handleNextRef.current();
       }, 1500); // 1.5 second interval
-    } else {
-      if (intervalRef.current) {
-        clearInterval(intervalRef.current);
-        intervalRef.current = null;
-      }
+    } else if (intervalRef.current) {
+      clearInterval(intervalRef.current);
+      intervalRef.current = null;
     }
 
     return () => {
       if (intervalRef.current) {
         clearInterval(intervalRef.current);
+        intervalRef.current = null;
       }
     };
-  }, [isPlaying, handleNext, hasData, onPlayChange]);
+  }, [isPlaying, hasData, onPlayChange]);
 
   return (
     <div

@@ -35,10 +35,38 @@ interface PushSubscription {
   is_active: boolean;
 }
 
+const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
+const PUSH_WEBHOOK_SECRET = Deno.env.get('PUSH_WEBHOOK_SECRET') ?? '';
+
 const supabase = createClient(
   Deno.env.get('SUPABASE_URL') ?? '',
-  Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
+  SERVICE_ROLE_KEY
 );
+
+function timingSafeEqual(a: string, b: string): boolean {
+  const enc = new TextEncoder();
+  const bufA = enc.encode(a);
+  const bufB = enc.encode(b);
+  const maxLen = Math.max(bufA.length, bufB.length);
+  let diff = bufA.length ^ bufB.length;
+  for (let i = 0; i < maxLen; i++) {
+    diff |= (bufA[i] ?? 0) ^ (bufB[i] ?? 0);
+  }
+  return diff === 0;
+}
+
+function isAuthorizedRequest(req: Request): boolean {
+  const webhookHeader = req.headers.get('x-webhook-secret') ?? '';
+  if (PUSH_WEBHOOK_SECRET && webhookHeader && timingSafeEqual(webhookHeader, PUSH_WEBHOOK_SECRET)) {
+    return true;
+  }
+  const authHeader = req.headers.get('authorization') ?? '';
+  const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  if (SERVICE_ROLE_KEY && bearerToken && timingSafeEqual(bearerToken, SERVICE_ROLE_KEY)) {
+    return true;
+  }
+  return false;
+}
 
 // Setup VAPID details
 const VAPID_PUBLIC_KEY = Deno.env.get('VAPID_PUBLIC_KEY') ?? '';
@@ -60,24 +88,34 @@ if (VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY) {
 Deno.serve(async (req) => {
   console.log('[Push Function] ===== REQUEST RECEIVED =====');
   console.log('[Push Function] Method:', req.method);
-  console.log('[Push Function] URL:', req.url);
+
+  if (req.method !== 'POST') {
+    return new Response(JSON.stringify({ error: 'Method not allowed' }), {
+      status: 405,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }
+
+  if (!isAuthorizedRequest(req)) {
+    console.warn('[Push Function] Unauthorized request rejected');
+    return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+      status: 401,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }
   
   try {
     const rawBody = await req.text();
-    console.log('[Push Function] Raw body:', rawBody);
     
     let body: any;
     try {
       body = JSON.parse(rawBody);
-    } catch (e) {
-      console.error('[Push Function] Failed to parse JSON:', e);
-      return new Response(JSON.stringify({ error: 'Invalid JSON', details: e.message }), {
+    } catch (_e) {
+      return new Response(JSON.stringify({ error: 'Invalid JSON' }), {
         status: 400,
         headers: { 'Content-Type': 'application/json' },
       });
     }
-    
-    console.log('[Push Function] Parsed body:', JSON.stringify(body, null, 2));
     
     const payload: WebhookPayload = body;
     const eventType = payload.type || payload.eventType || 'INSERT';
@@ -275,8 +313,7 @@ Deno.serve(async (req) => {
     
     return new Response(
       JSON.stringify({ 
-        error: error.message || 'Internal server error',
-        details: error.stack || JSON.stringify(error, null, 2)
+        error: 'Internal server error'
       }),
       {
         status: 500,

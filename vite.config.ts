@@ -5,7 +5,7 @@ import { componentTagger } from "lovable-tagger";
 
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => ({
-  envPrefix: ["VITE_", "APP_"],
+  envPrefix: ["VITE_"],
   server: {
     host: "::",
     port: 8080,
@@ -25,13 +25,15 @@ export default defineConfig(({ mode }) => ({
           "vendor-motion": ["framer-motion"],
           // Map library (heavy, isolate for caching)
           "vendor-map": ["leaflet"],
+          // Chart library (loaded lazily when trend tab / popup opens)
+          "vendor-charts": ["recharts"],
           // UI & state libraries
           "vendor-ui": [
-            "@tanstack/react-query",
-            "@radix-ui/react-dialog",
-            "@radix-ui/react-tooltip",
+            "@radix-ui/react-accordion",
             "@radix-ui/react-select",
             "@radix-ui/react-slider",
+            "@radix-ui/react-toast",
+            "@radix-ui/react-tooltip",
             "lucide-react",
           ],
           // Supabase client

@@ -1,8 +1,26 @@
-const CACHE_NAME = 'bali-pet-v1';
-const RUNTIME_CACHE = 'bali-pet-runtime-v1';
+const CACHE_NAME = 'bali-pet-v2';
+const RUNTIME_CACHE = 'bali-pet-runtime-v2';
 // Cache terpisah untuk data API Supabase (agar mudah di-manage & tidak tercampur asset)
-const API_CACHE = 'bali-pet-api-v1';
-const IMAGE_CACHE = 'bali-pet-images-v1';
+const API_CACHE = 'bali-pet-api-v2';
+const IMAGE_CACHE = 'bali-pet-images-v2';
+const MAX_IMAGE_CACHE_ENTRIES = 150;
+const MAX_API_CACHE_ENTRIES = 30;
+const ALLOWED_SUPABASE_HOSTS = ['vhrgbfmphgywhkbfaigh.supabase.co'];
+const ALLOWED_REST_TABLES = [
+  '/rest/v1/forecast_batches',
+  '/rest/v1/destinations',
+  '/rest/v1/weather_forecasts',
+  '/rest/v1/villages',
+  '/rest/v1/thermal_categories',
+];
+
+async function trimCache(cacheName, maxEntries) {
+  const cache = await caches.open(cacheName);
+  const keys = await cache.keys();
+  if (keys.length <= maxEntries) return;
+  const excess = keys.length - maxEntries;
+  await Promise.all(keys.slice(0, excess).map((req) => cache.delete(req)));
+}
 
 // HANYA precache resource STABIL (tidak berubah nama setiap build)
 // JANGAN masukkan asset hashed (index-XYZ.js) → SW gagal install karena file lama tidak ada
@@ -92,13 +110,17 @@ function isStaticAsset(url) {
 
 // ---------------------------------------------------------------------------
 // HELPER – apakah request ke Supabase REST API (bukan Realtime/auth/storage)
-// Hanya intercept GET /rest/v1/ agar read-only data bisa di-cache
+// Hanya intercept GET /rest/v1/<tabel-publik> pada host project agar data sensitif tidak di-cache
 // ---------------------------------------------------------------------------
+function isSupabaseHost(url) {
+  return ALLOWED_SUPABASE_HOSTS.includes(url.hostname) || url.hostname.endsWith('.supabase.co');
+}
+
 function isSupabaseRestGet(request, url) {
   return (
     request.method === 'GET' &&
-    (url.hostname.includes('supabase.co') || url.hostname.includes('supabase.io')) &&
-    url.pathname.startsWith('/rest/v1/')
+    isSupabaseHost(url) &&
+    ALLOWED_REST_TABLES.some((prefix) => url.pathname.startsWith(prefix))
   );
 }
 
@@ -144,19 +166,16 @@ function isImageRequest(request, url) {
 async function cacheFirstImage(request) {
   const cache = await caches.open(IMAGE_CACHE);
 
-  // Cari di cache (sensitif terhadap query parameter agar query dimensi gambar yang berbeda tidak tumpang tindih)
-  let cached = await cache.match(request);
-  if (cached) return cached;
-
-  // Jika tidak cocok sensitif, coba ignoreSearch untuk fallbacks
-  cached = await cache.match(request, { ignoreSearch: true });
+  // Cari di cache dengan pencocokan eksak URL + query parameter
+  const cached = await cache.match(request);
   if (cached) return cached;
 
   try {
     const response = await fetch(request);
     // Simpan jika response sukses (200) atau opaque (untuk external CDN yang tidak support CORS)
     if (response && (response.status === 200 || response.type === 'opaque')) {
-      cache.put(request, response.clone());
+      await cache.put(request, response.clone());
+      trimCache(IMAGE_CACHE, MAX_IMAGE_CACHE_ENTRIES).catch(() => {});
     }
     return response;
   } catch (err) {
@@ -202,7 +221,8 @@ async function networkFirstAPI(request) {
     const response = await fetch(request);
     // Supabase REST returns type 'cors' (cross-origin authenticated)
     if (response && response.status === 200 && (response.type === 'basic' || response.type === 'cors')) {
-      cache.put(request, response.clone());
+      await cache.put(request, response.clone());
+      trimCache(API_CACHE, MAX_API_CACHE_ENTRIES).catch(() => {});
       console.log('[SW] API cached:', new URL(request.url).pathname.split('/').pop()?.split('?')[0]);
     }
     return response;
@@ -245,10 +265,10 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // ── 3. Supabase lainnya (Realtime WS, auth, dll.): selalu pass ────────────
+  // ── 3. Supabase lainnya (Realtime WS, auth, rpc, push_subscriptions): selalu pass ────────────
   // Catatan: request storage public GET sudah di-handle oleh rule 1 di atas
-  if (url.hostname.includes('supabase.co') || url.hostname.includes('supabase.io')) {
-    return; // WebSocket Realtime tidak bisa di-cache, biarkan browser handle
+  if (isSupabaseHost(url)) {
+    return; // WebSocket Realtime & RPC tidak boleh di-cache
   }
 
   // ── 4. Semua origin eksternal (fonts, CDN): selalu pass ──────────────────
@@ -362,12 +382,24 @@ self.addEventListener('push', (event) => {
     },
   };
 
+function sanitizeSameOriginUrl(rawUrl) {
+  try {
+    const parsed = new URL(String(rawUrl || '/'), self.location.origin);
+    if (parsed.origin === self.location.origin) {
+      return parsed.pathname + parsed.search + parsed.hash;
+    }
+  } catch (_e) {
+    // fallback to root for malformed URLs
+  }
+  return '/';
+}
+
   if (event.data) {
     try {
       const data = event.data.json();
       if (data.title) notificationData.title = data.title;
       if (data.body) notificationData.body = data.body;
-      if (data.url) notificationData.data.url = data.url;
+      if (data.url) notificationData.data.url = sanitizeSameOriginUrl(data.url);
       if (data.batchId) notificationData.data.batchId = data.batchId;
     } catch (e) {
       notificationData.body = event.data.text() || notificationData.body;
@@ -382,6 +414,16 @@ self.addEventListener('push', (event) => {
       });
     });
   });
+
+  // Hapus cache weather_forecasts batch lama ketika batch baru tiba
+  const pruneOldForecastsPromise = caches.open(API_CACHE).then(async (cache) => {
+    const keys = await cache.keys();
+    await Promise.all(
+      keys
+        .filter((req) => req.url.includes('/rest/v1/weather_forecasts'))
+        .map((req) => cache.delete(req))
+    );
+  }).catch(() => {});
 
   event.waitUntil(
     Promise.all([
@@ -398,7 +440,8 @@ self.addEventListener('push', (event) => {
           { action: 'close', title: 'Tutup' },
         ],
       }),
-      broadcastPromise
+      broadcastPromise,
+      pruneOldForecastsPromise,
     ])
   );
 });
@@ -412,16 +455,16 @@ self.addEventListener('notificationclick', (event) => {
 
   if (event.action === 'close') return;
 
-  const urlToOpen = event.notification.data?.url || '/';
+  const urlToOpen = sanitizeSameOriginUrl(event.notification.data?.url || '/');
   const batchId = event.notification.data?.batchId;
 
   event.waitUntil(
     clients
       .matchAll({ type: 'window', includeUncontrolled: true })
       .then((clientList) => {
+        const targetUrl = new URL(urlToOpen, self.location.origin).pathname;
         for (const client of clientList) {
           const clientUrl = new URL(client.url, self.location.origin).pathname;
-          const targetUrl = new URL(urlToOpen, self.location.origin).pathname;
 
           if (clientUrl === targetUrl && 'focus' in client) {
             if (batchId) {
@@ -434,7 +477,7 @@ self.addEventListener('notificationclick', (event) => {
           }
         }
         if (clients.openWindow) {
-          return clients.openWindow(urlToOpen);
+          return clients.openWindow(new URL(urlToOpen, self.location.origin).href);
         }
       })
   );

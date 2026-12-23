@@ -12,9 +12,17 @@ export function useBatchMonitor(
   currentBatchUpdatedAt: string | null,
   onNewBatch?: (batch: ForecastBatch) => void
 ) {
-  const channelRef = useRef<any>(null);
+  const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const lastNotifiedBatchIdRef = useRef<string | null>(null);
   const lastNotifiedBatchUpdatedAtRef = useRef<string | null>(null);
+  const currentBatchIdRef = useRef<string | null>(currentBatchId);
+  const currentBatchUpdatedAtRef = useRef<string | null>(currentBatchUpdatedAt);
+  const onNewBatchRef = useRef(onNewBatch);
+  const hasRunInitialFallbackRef = useRef(false);
+
+  currentBatchIdRef.current = currentBatchId;
+  currentBatchUpdatedAtRef.current = currentBatchUpdatedAt;
+  onNewBatchRef.current = onNewBatch;
 
   useEffect(() => {
     const subscribe = () => {
@@ -46,9 +54,9 @@ export function useBatchMonitor(
                 return;
               }
 
-              // Bandingkan ID dan waktu update batch
-              const isSameBatch = currentBatchId === newBatch.id;
-              const isSameUpdate = currentBatchUpdatedAt === newBatch.updated_at ||
+              // Bandingkan ID dan waktu update batch via refs (no WS teardown)
+              const isSameBatch = currentBatchIdRef.current === newBatch.id;
+              const isSameUpdate = currentBatchUpdatedAtRef.current === newBatch.updated_at ||
                 (newBatch.updated_at && lastNotifiedBatchUpdatedAtRef.current === newBatch.updated_at);
 
               if (isSameBatch && isSameUpdate) {
@@ -59,8 +67,8 @@ export function useBatchMonitor(
               lastNotifiedBatchIdRef.current = newBatch.id;
               lastNotifiedBatchUpdatedAtRef.current = newBatch.updated_at ?? null;
 
-              if (onNewBatch) {
-                onNewBatch(newBatch);
+              if (onNewBatchRef.current) {
+                onNewBatchRef.current(newBatch);
               }
 
               await showLocalNotification(newBatch);
@@ -99,21 +107,24 @@ export function useBatchMonitor(
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
-  }, [currentBatchId, currentBatchUpdatedAt, onNewBatch]);
+  }, []);
 
-  // Check for new batch/update on mount (fallback if Realtime doesn't work)
+  // Check for new batch/update once after initial batch is loaded (fallback if Realtime doesn't work)
   useEffect(() => {
+    if (!currentBatchId || hasRunInitialFallbackRef.current) return;
+    hasRunInitialFallbackRef.current = true;
+
     const checkForNewBatch = async () => {
       if (!navigator.onLine) return;
       try {
         const latest = await getLatestBatch();
         if (latest) {
-          const isSameBatch = latest.id === currentBatchId;
-          const isSameUpdate = latest.updated_at === currentBatchUpdatedAt;
+          const isSameBatch = latest.id === currentBatchIdRef.current;
+          const isSameUpdate = latest.updated_at === currentBatchUpdatedAtRef.current;
 
           if (!isSameBatch || !isSameUpdate) {
             console.log('[BatchMonitor] New batch/update found on initial check:', latest.id, latest.updated_at);
-            
+
             const isAlreadyNotified = lastNotifiedBatchIdRef.current === latest.id &&
               lastNotifiedBatchUpdatedAtRef.current === latest.updated_at;
 
@@ -121,8 +132,8 @@ export function useBatchMonitor(
               lastNotifiedBatchIdRef.current = latest.id;
               lastNotifiedBatchUpdatedAtRef.current = latest.updated_at ?? null;
 
-              if (onNewBatch) {
-                onNewBatch(latest);
+              if (onNewBatchRef.current) {
+                onNewBatchRef.current(latest);
               }
 
               await showLocalNotification(latest);
@@ -134,11 +145,10 @@ export function useBatchMonitor(
       }
     };
 
-    // Cek setelah 5 detik
     const timeout = setTimeout(checkForNewBatch, 5000);
 
     return () => clearTimeout(timeout);
-  }, [currentBatchId, currentBatchUpdatedAt, onNewBatch]);
+  }, [currentBatchId]);
 }
 
 /**

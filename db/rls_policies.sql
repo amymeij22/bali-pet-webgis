@@ -70,27 +70,25 @@ CREATE POLICY "Allow public read access to weather_forecasts"
   USING (true);
 
 -- -------------------------------------------------------------------------
--- Langkah 3: Membuat Kebijakan Baca-Tulis untuk Push Notifications Subscriptions
+-- Langkah 3: Kebijakan Ketat untuk Push Notifications Subscriptions
 -- -------------------------------------------------------------------------
+-- Akses langsung ke tabel push_subscriptions hanya diperbolehkan untuk service_role.
+-- Browser (anon/authenticated) mendaftar/menonaktifkan subscription melalui
+-- fungsi RPC SECURITY DEFINER (upsert_push_subscription / deactivate_push_subscription)
+-- agar endpoint & kunci enkripsi user lain tidak dapat dibaca atau dimodifikasi.
 
--- Mengizinkan pembacaan langganan push (opsional untuk sinkronisasi lokal browser)
 DROP POLICY IF EXISTS "Allow public read access to push_subscriptions" ON public.push_subscriptions;
-CREATE POLICY "Allow public read access to push_subscriptions" 
-  ON public.push_subscriptions FOR SELECT TO anon, authenticated, service_role 
-  USING (true);
-
--- Mengizinkan browser pengunjung mendaftarkan token push baru (INSERT / UPSERT)
 DROP POLICY IF EXISTS "Allow public insert access to push_subscriptions" ON public.push_subscriptions;
-CREATE POLICY "Allow public insert access to push_subscriptions" 
-  ON public.push_subscriptions FOR INSERT TO anon, authenticated, service_role 
-  WITH CHECK (true);
-
--- Mengizinkan browser pengunjung menonaktifkan/memperbarui token push mereka (UPDATE)
 DROP POLICY IF EXISTS "Allow public update access to push_subscriptions" ON public.push_subscriptions;
-CREATE POLICY "Allow public update access to push_subscriptions" 
-  ON public.push_subscriptions FOR UPDATE TO anon, authenticated, service_role 
+DROP POLICY IF EXISTS "Allow service_role full access to push_subscriptions" ON public.push_subscriptions;
+
+CREATE POLICY "Allow service_role full access to push_subscriptions"
+  ON public.push_subscriptions FOR ALL TO service_role
   USING (true)
   WITH CHECK (true);
+
+REVOKE ALL ON FUNCTION public.get_active_push_subscriptions() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.get_active_push_subscriptions() TO service_role;
 
 -- -------------------------------------------------------------------------
 -- Langkah 4: Mengamankan View dengan SECURITY INVOKER (Best Practice Supabase)
